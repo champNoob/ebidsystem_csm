@@ -12,9 +12,10 @@ const (
 )
 
 type Engine struct {
-	orderCh  chan *Order
-	eventCh  chan MatchEvent
-	matchers map[string]*SymbolMatcher
+	orderCh    chan *Order
+	eventCh    chan MatchEvent
+	matchersMu sync.RWMutex
+	matchers   map[string]*SymbolMatcher
 
 	submitLogger  *logger.Logger
 	eventLogger   *logger.Logger
@@ -83,10 +84,8 @@ func (e *Engine) Start() {
 				e.submitLogger.Log("[MATCHING_ENGINE_STOP]")
 				return
 
-			case order, ok := <-e.orderCh:
-				if !ok {
-					return //channel 已关闭，退出循环
-				}
+			case order := <-e.orderCh:
+				e.matchersMu.Lock()
 				matcher, ok := e.matchers[order.Symbol]
 				if !ok {
 					matcher = NewSymbolMatcher(
@@ -99,6 +98,7 @@ func (e *Engine) Start() {
 					matcher.Start()
 					e.matchers[order.Symbol] = matcher
 				}
+				e.matchersMu.Unlock()
 				matcher.Submit(order)
 			}
 		}
@@ -106,9 +106,6 @@ func (e *Engine) Start() {
 }
 
 func (e *Engine) Stop() {
-	// 先关闭订单通道：
-	close(e.orderCh)
-	// 再停止接受新订单：
 	e.cancel()
 	// 再等待引擎协程退出：
 	e.wg.Wait()
@@ -128,6 +125,9 @@ func (e *Engine) Submit(order *Order) error {
 	if order.Type == OrderTypeMarket {
 		return ErrMarketOrderNotSupported
 	}
+	if e.ctx.Err() != nil {
+		return ErrEngineStopped
+	}
 	// 输出日志：
 	message := fmt.Sprintf(
 		"[ENGINE_SUBMIT] symbol=%s side=%s ID=%d price=%.2f quantity=%d",
@@ -139,12 +139,18 @@ func (e *Engine) Submit(order *Order) error {
 	)
 	e.submitLogger.Log(message)
 
-	e.orderCh <- order
-	return nil
+	select {
+	case e.orderCh <- order:
+		return nil
+	case <-e.ctx.Done():
+		return ErrEngineStopped
+	}
 }
 
 func (e *Engine) Remove(orderID uint64, symbol string) {
+	e.matchersMu.RLock()
 	sm, ok := e.matchers[symbol]
+	e.matchersMu.RUnlock()
 	if !ok {
 		return
 	}

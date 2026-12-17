@@ -3,7 +3,6 @@ package mysql
 import (
 	"context"
 	"database/sql"
-	"ebidsystem_csm/internal/config"
 	"ebidsystem_csm/internal/model"
 	"os"
 	"strings"
@@ -18,18 +17,12 @@ func setupTestDB(t *testing.T) *sql.DB {
 
 	dsn := strings.TrimSpace(os.Getenv("TEST_MYSQL_DSN"))
 	if dsn == "" {
-		cfg, err := config.Load()
-		if err == nil {
-			dsn = strings.TrimSpace(cfg.MySQLTest.DSN)
-		}
-	}
-	if dsn == "" {
-		t.Skip("TEST_MYSQL_DSN is empty and config MySQLTest.DSN is unavailable; skip MySQL integration test")
+		t.Skip("TEST_MYSQL_DSN is empty; skip MySQL integration test")
 	}
 
 	db, err := sql.Open("mysql", dsn)
 	require.NoError(t, err)
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 
 	err = db.Ping()
 	require.NoError(t, err)
@@ -85,6 +78,11 @@ func prepareSchema(t *testing.T, db *sql.DB) {
 	_, err = db.Exec(`
 	CREATE TABLE IF NOT EXISTS match_events (
 		event_id VARCHAR(128) PRIMARY KEY,
+		symbol VARCHAR(64) NOT NULL,
+		buy_order_id BIGINT UNSIGNED NOT NULL,
+		sell_order_id BIGINT UNSIGNED NOT NULL,
+		quantity BIGINT NOT NULL,
+		price DECIMAL(18,4) NOT NULL,
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 	`)
@@ -111,8 +109,8 @@ func TestFillOrderTx_TransactionalRollback(t *testing.T) {
 
 	// 插入买单：
 	_, err := db.Exec(`
-		INSERT INTO orders (id, quantity, filled_quantity, status)
-		VALUES (1, 100, 0, 'pending')
+		INSERT INTO orders (id, symbol, quantity, filled_quantity, status)
+		VALUES (1, 'AAPL', 100, 0, 'pending')
 	`)
 	require.NoError(t, err)
 
@@ -193,7 +191,7 @@ func TestHandleMatchEvent_Idempotent(t *testing.T) {
 
 	// 验证只成交一次
 	var cnt int
-	db.QueryRow("SELECT COUNT(*) FROM trades").Scan(&cnt)
+	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM trades").Scan(&cnt))
 	require.Equal(t, 1, cnt)
 
 	// 验证 filled_quantity 只增加一次

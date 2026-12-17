@@ -1,12 +1,22 @@
 package security
 
 import (
+	"errors"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
-var jwtSecret = []byte("CHANGE_ME_IN_PROD") // TODO: 后期从 config 注入
+var jwtSecret []byte
+
+// ConfigureJWT sets the signing key before the server accepts requests.
+func ConfigureJWT(secret string) error {
+	if len(secret) < 32 {
+		return errors.New("JWT_SECRET must be at least 32 bytes")
+	}
+	jwtSecret = []byte(secret)
+	return nil
+}
 
 func JWTSecret() []byte {
 	return jwtSecret
@@ -31,5 +41,8 @@ func GenerateJWT(userID int64, role string) (string, error) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	if len(jwtSecret) == 0 {
+		return "", errors.New("JWT signing key is not configured")
+	}
 	return token.SignedString(jwtSecret)
 }

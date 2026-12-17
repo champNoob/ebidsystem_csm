@@ -1,22 +1,22 @@
 package config
 
 type Config struct {
-	Server    ServerConfig `yaml:"server"`
-	MySQL     MySQLConfig  `yaml:"mysql"`
-	MySQLTest MySQLConfig  `yaml:"mysql_test"`
-	Redis     RedisConfig  `yaml:"redis"`
+	Server    ServerConfig `mapstructure:"server"`
+	MySQL     MySQLConfig  `mapstructure:"mysql"`
+	MySQLTest MySQLConfig  `mapstructure:"mysql_test"`
+	Redis     RedisConfig  `mapstructure:"redis"`
 }
 
 type ServerConfig struct {
-	Addr string `yaml:"addr"`
+	Addr string `mapstructure:"addr"`
 }
 
 type MySQLConfig struct {
-	DSN string `yaml:"dsn"`
+	DSN string `mapstructure:"dsn"`
 }
 
 type RedisConfig struct {
-	Addr     string `yaml:"addr"`
-	Password string `yaml:"password"`
-	DB       int    `yaml:"db"`
+	Addr     string `mapstructure:"addr"`
+	Password string `mapstructure:"password"`
+	DB       int    `mapstructure:"db"`
 }

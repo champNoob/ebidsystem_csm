@@ -14,8 +14,9 @@ func (r *OrderRepo) WithTx(
 		return wrapDBError(err)
 	}
 
+	defer tx.Rollback()
+
 	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
 		return wrapDBError(err)
 	}
 

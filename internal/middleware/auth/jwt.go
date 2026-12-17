@@ -48,8 +48,14 @@ func JWTAuthMiddleware() gin.HandlerFunc {
 			tokenStr,
 			&security.CustomClaims{},
 			func(token *jwt.Token) (interface{}, error) {
-				return security.JWTSecret(), nil
+				key := security.JWTSecret()
+				if len(key) == 0 {
+					return nil, jwt.ErrInvalidKey
+				}
+				return key, nil
 			},
+			jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+			jwt.WithExpirationRequired(),
 		)
 
 		if err != nil || !token.Valid {

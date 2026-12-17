@@ -22,14 +22,15 @@ func NewOrderRepo(db *sql.DB) repository.OrderRepository {
 func (r *OrderRepo) Create(ctx context.Context, o *model.Order) (uint64, error) {
 
 	query := `
-	INSERT INTO orders (user_id, symbol, side, price, quantity, filled_quantity, status)
-	VALUES (?, ?, ?, ?, ?, 0, ?)
+	INSERT INTO orders (user_id, symbol, ` + "`type`" + `, side, price, quantity, filled_quantity, status)
+	VALUES (?, ?, ?, ?, ?, ?, 0, ?)
 	`
 	result, err := r.db.ExecContext(
 		ctx,
 		query,
 		o.UserID,
 		o.Symbol,
+		o.Type,
 		o.Side,
 		o.Price,
 		o.Quantity,
@@ -69,7 +70,7 @@ func (r *OrderRepo) FindByUserID(
 	statuses []model.OrderStatus,
 ) ([]*model.Order, error) {
 	query := `
-	SELECT id, user_id, symbol, side, price, quantity, filled_quantity, status, created_at
+	SELECT id, user_id, symbol, ` + "`type`" + `, side, price, quantity, filled_quantity, status, created_at
 	FROM orders
 	WHERE user_id = ?
 	`
@@ -93,6 +94,7 @@ func (r *OrderRepo) FindByUserID(
 			&o.ID,
 			&o.UserID,
 			&o.Symbol,
+			&o.Type,
 			&o.Side,
 			&o.Price,
 			&o.Quantity,
@@ -113,7 +115,7 @@ func (r *OrderRepo) FindAll(
 	statuses []model.OrderStatus,
 ) ([]*model.Order, error) {
 	query := `
-	SELECT id, user_id, symbol, side, price, quantity, filled_quantity, status, created_at
+	SELECT id, user_id, symbol, ` + "`type`" + `, side, price, quantity, filled_quantity, status, created_at
 	FROM orders
 	WHERE 1=1
 	`
@@ -137,6 +139,7 @@ func (r *OrderRepo) FindAll(
 			&o.ID,
 			&o.UserID,
 			&o.Symbol,
+			&o.Type,
 			&o.Side,
 			&o.Price,
 			&o.Quantity,
@@ -158,7 +161,7 @@ func (r *OrderRepo) FindByID(
 ) (*model.Order, error) {
 	row := r.db.QueryRowContext(
 		ctx,
-		`SELECT id, user_id, symbol, side, price, quantity, filled_quantity, status, created_at
+		`SELECT id, user_id, symbol, `+"`type`"+`, side, price, quantity, filled_quantity, status, created_at
 		FROM orders WHERE id = ?`,
 		id,
 	)
@@ -168,6 +171,7 @@ func (r *OrderRepo) FindByID(
 		&o.ID,
 		&o.UserID,
 		&o.Symbol,
+		&o.Type,
 		&o.Side,
 		&o.Price,
 		&o.Quantity,
@@ -418,13 +422,13 @@ func (r *OrderRepo) CancelOrder(
 
 func (r *OrderRepo) FindActiveOrdersForRecovery(ctx context.Context) ([]*model.Order, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, user_id, symbol, type, side, price, quantity, filled_quantity, status, created_at
+		SELECT id, user_id, symbol, `+"`type`"+`, side, price, quantity, filled_quantity, status, created_at
 		FROM orders
 		WHERE status IN ('pending', 'partial')
 			AND filled_quantity < quantity
 			AND type = 'limit'
 			AND price IS NOT NULL
-		ORDER BY created_at ASC
+		ORDER BY created_at ASC, id ASC
 	`)
 	if err != nil {
 		return nil, wrapDBError(err)

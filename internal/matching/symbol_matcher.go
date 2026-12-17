@@ -64,24 +64,17 @@ func (sm *SymbolMatcher) Start() {
 				sm.eventLogger.Log(fmt.Sprintf("[SYMBOL_MATCHER_STOP] symbol=%s", sm.symbol))
 				return
 
-			case orderID, ok := <-sm.removeCh: //优先响应撤单
-				if !ok {
-					return
-				}
+			case orderID := <-sm.removeCh: //优先响应撤单
 				sm.book.Remove(orderID)
 
 			default: //#公平竞争撤单和下单
 				select {
-				case order, ok := <-sm.orderCh:
-					if !ok {
-						return
-					}
+				case <-sm.ctx.Done():
+					return
+				case order := <-sm.orderCh:
 					sm.book.AddOrder(order)
 					sm.matchAndEmit()
-				case orderID, ok := <-sm.removeCh:
-					if !ok {
-						return
-					}
+				case orderID := <-sm.removeCh:
 					sm.book.Remove(orderID)
 				}
 			}
@@ -96,28 +89,23 @@ func (sm *SymbolMatcher) Stop() {
 		droppedOrderNum,
 	))
 	sm.cancel()
-	close(sm.orderCh)
-	close(sm.removeCh)
 	sm.wg.Wait()
 }
 
 func (sm *SymbolMatcher) Submit(order *Order) {
 	sm.seq++
 	order.Seq = sm.seq
-	/* 非阻塞写法会丢单（约30%）：
 	select {
 	case sm.orderCh <- order:
 	case <-sm.ctx.Done():
-		return
-	default:
-		atomic.AddInt64(&droppedOrderNum, 1) //统计丢单
 	}
-	*/
-	sm.orderCh <- order //阻塞架构
 }
 
 func (sm *SymbolMatcher) Remove(orderID uint64) {
-	sm.removeCh <- orderID
+	select {
+	case sm.removeCh <- orderID:
+	case <-sm.ctx.Done():
+	}
 }
 
 func (sm *SymbolMatcher) matchAndEmit() {
@@ -137,7 +125,11 @@ func (sm *SymbolMatcher) matchAndEmit() {
 		)
 		sm.eventLogger.Log(message)
 		// 事件输出（由 Engine fan-in）：
-		sm.eventCh <- ev
+		select {
+		case sm.eventCh <- ev:
+		case <-sm.ctx.Done():
+			return
+		}
 	}
 }
 

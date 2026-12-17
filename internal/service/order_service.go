@@ -74,6 +74,7 @@ func (s *OrderService) CreateOrder(
 		if price != nil {
 			return apperror.ErrOrderMarketWithPrice
 		}
+		return apperror.ErrOrderInvalidType
 	default:
 		return apperror.ErrOrderInvalidType
 	}

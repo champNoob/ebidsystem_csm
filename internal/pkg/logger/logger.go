@@ -13,8 +13,6 @@ import (
 var (
 	logDir     string
 	logDirOnce sync.Once
-
-	realPath string
 )
 
 type Logger struct {
@@ -22,7 +20,8 @@ type Logger struct {
 	file      *os.File
 	wg        sync.WaitGroup
 	isConsole bool
-	closed    atomic.Bool
+	mu        sync.RWMutex
+	closed    bool
 	dropped   atomic.Uint64 //丢弃信息数
 }
 
@@ -34,6 +33,7 @@ func NewLogger(
 ) (*Logger, error) {
 	var f *os.File
 	var err error
+	var realPath string
 
 	if filepath.IsAbs(filePath) {
 		realPath = filePath
@@ -92,7 +92,9 @@ func (l *Logger) run() {
 }
 
 func (l *Logger) Log(msg string) {
-	if l.closed.Load() {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.closed {
 		return
 	}
 	select {
@@ -104,11 +106,15 @@ func (l *Logger) Log(msg string) {
 }
 
 func (l *Logger) Close() {
-	if !l.closed.CompareAndSwap(false, true) {
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
 		return
 	}
 
+	l.closed = true
 	close(l.ch)
+	l.mu.Unlock()
 
 	// 添加超时机制，避免无限等待：
 	done := make(chan struct{})

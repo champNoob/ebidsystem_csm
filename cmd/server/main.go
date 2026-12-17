@@ -14,11 +14,16 @@ import (
 	"ebidsystem_csm/internal/config"
 	"ebidsystem_csm/internal/matching"
 	db "ebidsystem_csm/internal/pkg/database"
+	"ebidsystem_csm/internal/pkg/security"
 	"ebidsystem_csm/internal/repository/mysql"
 	"ebidsystem_csm/internal/service"
 )
 
 func main() {
+	if err := security.ConfigureJWT(os.Getenv("JWT_SECRET")); err != nil {
+		log.Fatal(err)
+	}
+
 	// 1. 加载配置：
 	cfg, err := config.Load()
 	if err != nil {
@@ -79,19 +84,17 @@ func main() {
 	<-quit
 	log.Println("Shutting down server...")
 
-	// 10. 关闭撮合引擎（停止产生新事件）
-	engine.Stop()
-
-	// 11. 关闭订单服务（停止事件监听器）
-	orderService.Close()
-
-	// 12. 关闭 HTTP 服务器
+	// 10. 先停止接收 HTTP 请求，并等待正在处理的请求退出。
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Printf("Server Shutdown Failed:%+v", err)
 	}
+
+	// 11. 停止撮合和事件监听。
+	engine.Stop()
+	orderService.Close()
 
 	log.Println("Server exited properly")
 
